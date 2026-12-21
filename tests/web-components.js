@@ -113,7 +113,7 @@ describe("Web Component Garbage Collection Test", function () {
 
 	for (const tag of componentTags) {
 		it(`Should allow <${tag}> to be garbage collected`, done => {
-			let timeoutId;
+			let timeoutId, intervalId;
 			(async () => {
 				let resolveDone;
 				const waitUntilDone = new Promise(r => resolveDone = r); // Use of a promise here, rather than relying on timeouts keeps node in an idle state, so garbage collection has a better chance to run
@@ -123,6 +123,7 @@ describe("Web Component Garbage Collection Test", function () {
 
 				const registry = new FinalizationRegistry(() => {
 						clearTimeout(timeoutId);
+						clearInterval(intervalId);
 						resolveDone();
 						done();
 				});
@@ -136,18 +137,19 @@ describe("Web Component Garbage Collection Test", function () {
 				registry.register(element, tag);
 	
 				timeoutId = setTimeout(() => {
+						clearInterval(intervalId);
 						done(new Error(`<${tag}> element was not garbage collected in ${gcLimitInSeconds} seconds`));
 				}, gcLimitInSeconds*1000);
 
 				// Remove reference
 				element = null;
 
-				setTimeout(() => {
-					global.gc();
-				}, 0);
+				// A single pass doesn't guarantee collection, so keep asking until the deadline.
+				intervalId = setInterval(() => global.gc(), 100);
 				await waitUntilDone;
 			})().catch(error => {
 				if (timeoutId) clearTimeout(timeoutId);
+				clearInterval(intervalId);
 				done(error);
 			});
 		});

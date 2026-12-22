@@ -5,7 +5,7 @@ orbs:
 jobs:
   test:
     docker:
-      - image: node:25
+      - image: node:26
     steps:
       - checkout
       - run:

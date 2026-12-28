@@ -4,10 +4,15 @@ import localDevice from './local-device.js';
 let suppressErrors = false;
 let isConnected = false;
 
-// Don't show any errors whilst the page unloads as it gets confusing in the console whether it's the old page or new page
-if (typeof window === "object") window.addEventListener("unload", event => {
-	suppressErrors = true;
-});
+// Don't show any errors whilst the page is hidden as it gets confusing in the console whether it's the old page or new page
+if (typeof window === "object") {
+	window.addEventListener("pagehide", event => {
+		suppressErrors = true;
+	});
+	window.addEventListener("pageshow", event => {
+		suppressErrors = false;
+	});
+}
 
 
 async function poll(hashcode) {

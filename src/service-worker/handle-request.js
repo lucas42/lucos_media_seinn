@@ -46,7 +46,8 @@ export function createHandleRequest({ queueAndAttemptRequest, getPoll, modifyPol
 			const hashcode = parseInt(params.get("hashcode"));
 			return await getPoll(hashcode);
 		}
-		const cachedResponse = await caches.match(request);
+		// Saved responses are fetched without the request's headers, so Vary mustn't stop them matching
+		const cachedResponse = await caches.match(request, { ignoreVary: true });
 		if (cachedResponse) {
 			// Update the LRU timestamp whenever a track is served from cache, so
 			// that frequently accessed tracks stay warm and are less likely to be

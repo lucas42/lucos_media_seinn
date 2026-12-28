@@ -91,7 +91,7 @@ describe("web-player error reporting", function () {
 
 		// Init media-headers so buffers.js's getMediaHeaders() promise resolves
 		const { init: initMediaHeaders } = await import('../src/utils/media-headers.js');
-		initMediaHeaders({ user: 'test', password: 'test' });
+		initMediaHeaders({ user: 'test', password: 'test' }, { user: 'test', password: 'images' });
 
 		// Mark this device as current so web-player.js's updateCurrentAudio triggers playback
 		const { setCurrent } = await import('../src/utils/local-device.js');

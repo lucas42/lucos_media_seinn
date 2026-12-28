@@ -1,11 +1,14 @@
 import { send, listenExisting } from 'lucos_pubsub';
 import { getMediaHeaders } from '../utils/media-headers.js';
 import { recordCacheWrite } from './cache-eviction.js';
-import { TRACK_CACHE, TRACK_METADATA_CACHE, IMG_CACHE } from './cache-names.js';
+import { TRACK_CACHE, TRACK_METADATA_CACHE } from './cache-names.js';
+import { saveImage } from './save-image.js';
+import { ERROR_IMAGE } from '../utils/images.js';
 const fetchingTracks = {};
 const erroringTracks = {};
-const fetchingImages = {};
 function preloadTracks(tracks) {
+
+	saveImage(ERROR_IMAGE); // In case it wasn't saved at install
 
 	// TODO: consider prioritising now & next ahead of loading all tracks
 	tracks.forEach(async track => {
@@ -33,13 +36,7 @@ function preloadTracks(tracks) {
 			metadataCache.put(metadataRequest, metadataResponse);
 		}
 
-		// Add the track's image into the image cache.
-		const imageCache = await caches.open(IMG_CACHE);
-		const imageRequest = new Request(track.metadata.img);
-		const fromImageCache = await imageCache.match(imageRequest);
-		if (!fromImageCache && !(imageRequest.url in fetchingImages)) {
-			fetchingImages[imageRequest.url] = fetchImage(imageCache, imageRequest);
-		}
+		if (track.metadata.img) saveImage(track.metadata.img);
 	});
 }
 
@@ -68,23 +65,6 @@ async function fetchTrack (trackUrl, trackCache, trackRequest) {
 		state: await getTrackState(trackUrl),
 	});
 }
-async function fetchImage (cache, request) {
-	try {
-		const response = await fetch(request);
-		if (response.status > 499) new Error("Error status code");
-		try {
-			await cache.put(request, response);
-		} catch (error) {
-			console.error("Failed to cache image:", error.message);
-		}
-
-	// If the track wasn't reachable, tell the server, which should skip that one out
-	} catch (error) {
-		console.error("Failed to fetch image:", error.message);
-	}
-	delete fetchingImages[request.url];
-}
-
 listenExisting("managerData", data => {
 	preloadTracks(data.tracks);
 });

@@ -1,7 +1,7 @@
 import assert from 'assert';
 import { describe, it, before, beforeEach, afterEach } from 'mocha';
 import { init } from '../src/utils/media-headers.js';
-import { getDisplayUrl, followImage } from '../src/utils/images.js';
+import { getDisplayUrl, ERROR_IMAGE } from '../src/utils/images.js';
 import { saveImage } from '../src/service-worker/save-image.js';
 
 const image = name => `https://images.l42.eu/images/${name}`;
@@ -40,38 +40,17 @@ describe('images', function () {
 		assert.ok(requests[0].authorization);
 	});
 
-	it('leaves other URLs alone, without fetching them', async () => {
-		const url = 'https://images.l42.eu.example.com/images/a';
-		assert.strictEqual(await getDisplayUrl(url), url);
-		assert.strictEqual(requests.length, 0);
+	it('fetches other origins the same way, without a credential', async () => {
+		assert.strictEqual(await getDisplayUrl('https://images.l42.eu.example.com/images/a'), dataUrl);
+		assert.strictEqual(requests[0].authorization, null);
 	});
 
-	it('applies the fallback image when a request fails', async () => {
-		statuses[image('broken')] = 401;
-		const applied = [];
-		await followImage(url => applied.push(url), 'https://example.com/error.png')(image('broken'));
-		assert.deepStrictEqual(applied, [undefined, 'https://example.com/error.png']);
-	});
-
-	it('drops a result which arrives after the image has changed', async () => {
-		const applied = [];
-		const follow = followImage(url => applied.push(url));
-		const slow = follow(image('slow'));
-		await follow('https://example.com/next.png');
-		await slow;
-		assert.strictEqual(applied.at(-1), 'https://example.com/next.png');
-	});
-
-	it('tries a failed image again when it is next given', async () => {
+	it('gives the error image when a request fails, and tries again next time', async () => {
 		statuses[image('flaky')] = 500;
-		const applied = [];
-		const follow = followImage(url => applied.push(url), 'https://example.com/error.png');
-		await follow(image('flaky'));
+		await getDisplayUrl(image('flaky'));
 		delete statuses[image('flaky')];
-		await follow(image('flaky'));
-		await follow(image('flaky'));
-		assert.deepStrictEqual(applied, [undefined, 'https://example.com/error.png', dataUrl]);
-		assert.strictEqual(requests.length, 2);
+		await getDisplayUrl(image('flaky'));
+		assert.deepStrictEqual(requests.map(request => request.url), [image('flaky'), ERROR_IMAGE, image('flaky')]);
 	});
 
 	it('saves a successful image', async () => {

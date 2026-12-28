@@ -1,6 +1,6 @@
 import { listenExisting, send } from 'lucos_pubsub';
 import { put } from '../utils/manager.js';
-import { followImage } from '../utils/images.js';
+import { getDisplayUrl } from '../utils/images.js';
 
 /**
  * Handles actions triggered outside the browser, for example buttons on a bluetooth headset
@@ -26,26 +26,17 @@ try {
 	navigator.mediaSession.setPositionState({
 		duration: Infinity, // Mask the duration because we're using a looped silent track to trick the mediaSession API into thinking there's music playing (as it doesn't see the actual AudioContext)
 	});
-	let metadata = {};
-	let artworkSrc;
-	function updateMetadata() {
-		const artwork = artworkSrc ? [{ src: artworkSrc }] : [];
-		navigator.mediaSession.metadata = new MediaMetadata({
+	listenExisting("managerData", data => {
+		const metadata = data.tracks[0]?.metadata || {};
+		navigator.mediaSession.playbackState = data.isPlaying ? "playing" : "paused";
+		const mediaMetadata = new MediaMetadata({
 			title: metadata.title,
 			artist: metadata.artist,
 			album: metadata.album,
-			artwork,
 		});
-	}
-	const showArtwork = followImage(src => {
-		artworkSrc = src;
-		updateMetadata();
-	});
-	listenExisting("managerData", data => {
-		metadata = data.tracks[0]?.metadata || {};
-		navigator.mediaSession.playbackState = data.isPlaying ? "playing" : "paused";
-		showArtwork(metadata.img);
-		updateMetadata();
+		navigator.mediaSession.metadata = mediaMetadata;
+		// Added to this track's own metadata, so a slow image can't end up on a later track
+		if (metadata.img) getDisplayUrl(metadata.img).then(src => mediaMetadata.artwork = [{ src }]);
 	});
 	listenExisting("playbackInit", data => {
 		const { duration, position } = data;

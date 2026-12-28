@@ -12,7 +12,7 @@ export async function saveImage(url) {
 	try {
 		const cache = await caches.open(IMG_CACHE);
 		const request = new Request(url);
-		if (await cache.match(request, { ignoreVary: true })) return;
+		if (await cache.match(request)) return;
 		const response = await fetch(request, { headers: await getImageHeaders(url) });
 		if (response.status !== 200) throw new Error(`Status ${response.status}`);
 		await cache.put(request, response);

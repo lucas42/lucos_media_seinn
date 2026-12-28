@@ -8,7 +8,7 @@ const fetchingTracks = {};
 const erroringTracks = {};
 function preloadTracks(tracks) {
 
-	saveImage(ERROR_IMAGE); // In case it wasn't saved at install
+	saveImage(ERROR_IMAGE); // In advance, as it may be needed when offline
 
 	// TODO: consider prioritising now & next ahead of loading all tracks
 	tracks.forEach(async track => {

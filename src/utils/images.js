@@ -1,9 +1,9 @@
-import { getImageHeaders, isImagesUrl } from './media-headers.js';
+import { getImageHeaders } from './media-headers.js';
 
 // The ID is the SHA-256 of the file
 export const ERROR_IMAGE = 'https://images.l42.eu/images/08199ffe03c6c807ee2d8daddaee28bcc9fe44bed2d1965cd75f5c43314ce79b';
 
-const recent = new Map(); // Updates arrive often, so keep the last few results
+const recent = new Map(); // Promises of the last few results, as updates arrive often
 
 async function fetchAsDataUrl(url) {
 	const response = await fetch(url, { headers: await getImageHeaders(url) });
@@ -13,11 +13,7 @@ async function fetchAsDataUrl(url) {
 	return `data:${response.headers.get('Content-Type')};base64,${btoa(binary)}`;
 }
 
-/**
- * Returns a URL which an <img> or the media controls can load without a credential
- */
-export async function getDisplayUrl(url) {
-	if (!isImagesUrl(url)) return url;
+function fetchRecent(url) {
 	if (!recent.has(url)) {
 		const result = fetchAsDataUrl(url);
 		recent.set(url, result);
@@ -28,25 +24,9 @@ export async function getDisplayUrl(url) {
 }
 
 /**
- * Returns a function which calls apply() with a displayable version of the latest URL it was given,
- * or with undefined while there isn't one. A failed URL is tried again if it's given again.
+ * Returns a promise of a data: URL, which an <img> or the media controls can load without a credential.
+ * It's of ERROR_IMAGE if the image can't be loaded.
  */
-export function followImage(apply, fallbackUrl) {
-	let wanted, failed;
-	return async function(url) {
-		if (url === wanted && !failed) return;
-		if (url !== wanted) apply(undefined); // Not on a retry, to avoid flicker
-		wanted = url;
-		failed = false;
-		if (!url) return;
-		let displayUrl;
-		try {
-			displayUrl = await getDisplayUrl(url);
-		} catch (error) {
-			console.warn("Failed to load image:", error.message, url);
-			if (url === wanted) failed = true;
-			if (fallbackUrl) displayUrl = await getDisplayUrl(fallbackUrl).catch(() => undefined);
-		}
-		if (url === wanted) apply(displayUrl);
-	};
+export function getDisplayUrl(url) {
+	return fetchRecent(url).catch(() => fetchRecent(ERROR_IMAGE));
 }

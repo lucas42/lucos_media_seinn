@@ -7,8 +7,7 @@ const imageAuth = Promise.withResolvers();
 
 function basicAuthHeaders(creds) {
 	const headers = new Headers();
-	// A client-variables.json cached before a credential was added won't have it
-	if (creds) headers.set('Authorization', `Basic ${btoa(`${creds.user}:${creds.password}`)}`);
+	headers.set('Authorization', `Basic ${btoa(`${creds.user}:${creds.password}`)}`);
 	return headers;
 }
 
@@ -21,16 +20,12 @@ function hasOrigin(url, origin) {
 	return URL.canParse(url) && new URL(url).origin === origin;
 }
 
-export function isImagesUrl(url) {
-	return hasOrigin(url, IMAGES_ORIGIN);
-}
-
 export async function getMediaHeaders(url) {
 	if (!hasOrigin(url, PRIVATE_MEDIA_ORIGIN)) return new Headers();
 	return trackAuth.promise;
 }
 
 export async function getImageHeaders(url) {
-	if (!isImagesUrl(url)) return new Headers();
+	if (!hasOrigin(url, IMAGES_ORIGIN)) return new Headers();
 	return imageAuth.promise;
 }

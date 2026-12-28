@@ -59,6 +59,19 @@ describe('images', function () {
 		assert.ok(requests[0].authorization);
 	});
 
+	it('replaces a saved 401 with the real image', async () => {
+		const entries = new Map([[image('stale'), { ok: false, status: 401 }]]);
+		globalThis.caches = { open: async () => ({ match: async request => entries.get(request.url), put: async (request, response) => entries.set(request.url, response) }) };
+		await saveImage(image('stale'));
+		assert.strictEqual(entries.get(image('stale')).status, 200);
+	});
+
+	it("doesn't fetch an image again if it was saved properly", async () => {
+		globalThis.caches = { open: async () => ({ match: async () => ({ ok: true, status: 200 }) }) };
+		await saveImage(image('saved'));
+		assert.strictEqual(requests.length, 0);
+	});
+
 	for (const status of [401, 404, 500]) {
 		it(`doesn't save a ${status} response`, async () => {
 			statuses[image('bad')] = status;

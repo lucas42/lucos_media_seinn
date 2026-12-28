@@ -21,8 +21,8 @@
  * Maintains a lightweight timestamp store (in a dedicated cache entry) that
  * records { url -> lastAccessedAt } for every URL in tracks-v1.  After each
  * successful track write the total size of tracks-v1 is checked; if it
- * exceeds CACHE_BUDGET_BYTES the least-recently-used entry is removed
- * atomically from all three caches.
+ * exceeds CACHE_BUDGET_BYTES, least-recently-used entries are removed from
+ * all three caches.  Tracks with no timestamp count as the oldest.
  */
 
 import { TRACK_CACHE, TRACK_METADATA_CACHE, IMG_CACHE } from './cache-names.js';
@@ -63,6 +63,9 @@ async function writeTimestamps(timestamps) {
 // only one update runs at a time.
 let timestampLock = Promise.resolve();
 
+// URLs whose timestamp is still queued, so they mustn't be mistaken for old ones.
+const pendingUrls = new Set();
+
 /**
  * Records (or updates) the access timestamp for a given track URL.
  * Call this on every cache hit.
@@ -71,13 +74,15 @@ let timestampLock = Promise.resolve();
  * Concurrent calls are serialised — no lost updates.
  */
 export function recordCacheHit(trackUrl) {
+	pendingUrls.add(trackUrl);
 	timestampLock = timestampLock
 		.then(async () => {
 			const timestamps = await readTimestamps();
 			timestamps[trackUrl] = Date.now();
 			await writeTimestamps(timestamps);
 		})
-		.catch(err => console.error('recordCacheHit failed:', err));
+		.catch(err => console.error('recordCacheHit failed:', err))
+		.finally(() => pendingUrls.delete(trackUrl));
 	return timestampLock;
 }
 
@@ -163,91 +168,53 @@ function recordEvictionFailure() { failureDetector.record(); }
 let evictionLock = Promise.resolve();
 
 /**
- * Returns the image URL recorded in the track metadata cache for a given
- * track URL, or null if the metadata entry doesn't exist.
+ * Reads the track metadata cache once, for use throughout an eviction pass.
+ *
+ * Returns the metadata entries for each track URL, and the number of entries
+ * which refer to each image.
  */
-async function getImageUrlForTrack(trackUrl) {
+async function readTrackDetails() {
 	const metaCache = await caches.open(TRACK_METADATA_CACHE);
-	const keys = await metaCache.keys();
-	for (const key of keys) {
+	const byUrl = new Map();
+	const imageUses = new Map();
+	for (const key of await metaCache.keys()) {
 		const response = await metaCache.match(key);
 		if (!response) continue;
 		try {
 			const data = await response.json();
-			if (data.url === trackUrl) {
-				return data.metadata?.img ?? null;
-			}
+			const img = data.metadata?.img;
+			if (!byUrl.has(data.url)) byUrl.set(data.url, []);
+			byUrl.get(data.url).push({ key, img });
+			if (img) imageUses.set(img, (imageUses.get(img) ?? 0) + 1);
 		} catch {
 			// ignore malformed entries
 		}
 	}
-	return null;
-}
-
-/**
- * Returns true if imageUrl is referenced by any track in the metadata cache
- * *other than* the one being evicted (evictedTrackUrl).
- */
-async function imageUsedByOtherTracks(imageUrl, evictedTrackUrl) {
-	const metaCache = await caches.open(TRACK_METADATA_CACHE);
-	const keys = await metaCache.keys();
-	for (const key of keys) {
-		const response = await metaCache.match(key);
-		if (!response) continue;
-		try {
-			const data = await response.json();
-			if (data.url !== evictedTrackUrl && data.metadata?.img === imageUrl) {
-				return true;
-			}
-		} catch {
-			// ignore malformed entries
-		}
-	}
-	return false;
+	return { byUrl, imageUses };
 }
 
 /**
  * Removes a single track URL from all three caches (tracks-v1,
- * track-metadata-v1, images-v1) and from the LRU timestamp store.
+ * track-metadata-v1, images-v1).
  *
  * Image removal is conditional: the image is only deleted if no other cached
  * track references the same image URL, keeping the remaining offline
  * collection consistent.
  */
-async function evictTrack(trackUrl, timestamps) {
-	// 1. Remove from track audio cache
+async function evictTrack(trackUrl, { byUrl, imageUses }) {
 	const trackCache = await caches.open(TRACK_CACHE);
 	await trackCache.delete(new Request(trackUrl));
 
-	// 2. Find the image URL before we remove the metadata entry
-	const imageUrl = await getImageUrlForTrack(trackUrl);
-
-	// 3. Remove metadata entry (find by matching data.url)
 	const metaCache = await caches.open(TRACK_METADATA_CACHE);
-	const metaKeys = await metaCache.keys();
-	for (const key of metaKeys) {
-		const response = await metaCache.match(key);
-		if (!response) continue;
-		try {
-			const data = await response.json();
-			if (data.url === trackUrl) {
-				await metaCache.delete(key);
-				break;
-			}
-		} catch {
-			// ignore malformed entries
+	for (const { key, img } of byUrl.get(trackUrl) ?? []) {
+		await metaCache.delete(key);
+		if (!img) continue;
+		imageUses.set(img, imageUses.get(img) - 1);
+		if (imageUses.get(img) === 0) {
+			const imgCache = await caches.open(IMG_CACHE);
+			await imgCache.delete(new Request(img));
 		}
 	}
-
-	// 4. Remove image only if no other track references it
-	if (imageUrl && !(await imageUsedByOtherTracks(imageUrl, trackUrl))) {
-		const imgCache = await caches.open(IMG_CACHE);
-		await imgCache.delete(new Request(imageUrl));
-	}
-
-	// 5. Remove from LRU timestamp store
-	delete timestamps[trackUrl];
-	await writeTimestamps(timestamps);
 
 	console.log(`Cache eviction: removed ${trackUrl}`);
 }
@@ -289,24 +256,30 @@ async function _evictIfOverBudget() {
 
 	if (totalSize <= CACHE_BUDGET_BYTES) return;
 
-	// Sort ascending by lastAccessedAt (oldest first = LRU candidates).
-	// Only consider URLs that are actually present in the cache.
-	const sorted = Object.entries(timestamps)
-		.sort(([, a], [, b]) => a - b);
+	// Oldest first.  Tracks with no timestamp predate them, so are the oldest of all.
+	const sorted = [...sizes.keys()]
+		.sort((a, b) => (timestamps[a] ?? 0) - (timestamps[b] ?? 0));
+	const details = await readTrackDetails();
 
-	for (const [url] of sorted) {
+	for (const url of sorted) {
 		if (totalSize <= CACHE_BUDGET_BYTES) break;
-		const evictedSize = sizes.get(url) ?? 0;
+		if (pendingUrls.has(url)) continue;
+		const lastAccessedAt = timestamps[url];
 		// Diagnostic: a timestamp newer than the start of this pass means the LRU
 		// ordering may be stale (e.g. from a prior lost-update race).  Log so that
 		// this is observable in CI / manual testing without a long-lived session.
-		if (timestamps[url] > evictionPassStart) {
-			console.warn(`Cache eviction: evicting ${url} with lastAccessedAt=${timestamps[url]} newer than pass start=${evictionPassStart} — possible LRU timestamp inconsistency`);
+		if (lastAccessedAt > evictionPassStart) {
+			console.warn(`Cache eviction: evicting ${url} with lastAccessedAt=${lastAccessedAt} newer than pass start=${evictionPassStart} — possible LRU timestamp inconsistency`);
 		}
-		await evictTrack(url, timestamps);
-		recordEviction();
-		totalSize -= evictedSize;
+		await evictTrack(url, details);
+		// Clearing out tracks with no timestamp is a one-off, not a sign of thrashing
+		if (lastAccessedAt !== undefined) {
+			recordEviction();
+			delete timestamps[url];
+		}
+		totalSize -= sizes.get(url);
 	}
+	await writeTimestamps(timestamps);
 }
 
 /**
@@ -356,4 +329,5 @@ export function _resetDetectionStateForTest() {
 	failureDetector.reset();
 	evictionLock = Promise.resolve();
 	timestampLock = Promise.resolve();
+	pendingUrls.clear();
 }

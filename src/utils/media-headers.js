@@ -4,6 +4,7 @@ const IMAGES_ORIGIN = 'https://images.l42.eu';
 
 const trackAuth = Promise.withResolvers();
 const imageAuth = Promise.withResolvers();
+let trackHeaders, imageHeaders; // The latest, as init() runs again if the credentials may have changed
 
 function basicAuthHeaders(creds) {
 	const headers = new Headers();
@@ -12,8 +13,10 @@ function basicAuthHeaders(creds) {
 }
 
 export function init(trackCreds, imageCreds) {
-	trackAuth.resolve(basicAuthHeaders(trackCreds));
-	imageAuth.resolve(basicAuthHeaders(imageCreds));
+	trackHeaders = basicAuthHeaders(trackCreds);
+	trackAuth.resolve();
+	imageHeaders = basicAuthHeaders(imageCreds);
+	imageAuth.resolve();
 }
 
 function hasOrigin(url, origin) {
@@ -22,10 +25,12 @@ function hasOrigin(url, origin) {
 
 export async function getMediaHeaders(url) {
 	if (!hasOrigin(url, PRIVATE_MEDIA_ORIGIN)) return new Headers();
-	return trackAuth.promise;
+	await trackAuth.promise;
+	return trackHeaders;
 }
 
 export async function getImageHeaders(url) {
 	if (!hasOrigin(url, IMAGES_ORIGIN)) return new Headers();
-	return imageAuth.promise;
+	await imageAuth.promise;
+	return imageHeaders;
 }

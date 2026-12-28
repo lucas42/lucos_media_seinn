@@ -98,7 +98,7 @@ class NowPlaying extends HTMLElement {
 			const metadata = now.metadata || {};
 			title.nodeValue = metadata.title;
 			artist.nodeValue = metadata.artist;
-			thumbnail.src = metadata.thumb || "https://staticmedia.l42.eu/music-error.png";
+			thumbnail.src = metadata.img || "https://staticmedia.l42.eu/music-error.png";
 			if (metadata.lyrics) {
 				lyricButton.dataset.hasLyrics = true
 			} else {

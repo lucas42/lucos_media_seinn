@@ -19,7 +19,7 @@ export function getBuffer(url) {
 		let rawtrack;
 		let arrayBuffer;
 		try {
-			rawtrack = await fetch(url, { headers: await getMediaHeaders() });
+			rawtrack = await fetch(url, { headers: await getMediaHeaders(url) });
 			setState("buffering");
 			arrayBuffer = await rawtrack.arrayBuffer();
 			setState("decoding");

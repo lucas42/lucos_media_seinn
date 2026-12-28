@@ -47,7 +47,7 @@ export function createHandleRequest({ queueAndAttemptRequest, getPoll, modifyPol
 			return await getPoll(hashcode);
 		}
 		const cachedResponse = await caches.match(request);
-		if (cachedResponse) {
+		if (cachedResponse?.ok) {
 			// Update the LRU timestamp whenever a track is served from cache, so
 			// that frequently accessed tracks stay warm and are less likely to be
 			// evicted from tracks-v1 by the eviction logic in cache-eviction.js.

@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { init, getMediaHeaders, getImageHeaders } from '../src/utils/media-headers.js';
 
 describe('media-headers: credential is only sent to private media', function () {
@@ -48,4 +48,16 @@ describe('media-headers: credential is only sent to lucos_images', function () {
 			assert.strictEqual(headers.get('Authorization'), null);
 		});
 	}
+});
+
+describe('media-headers: changed credentials', function () {
+	after(() => init({ user: 'test', password: 'test' }, { user: 'test', password: 'images' }));
+
+	it('uses the latest ones', async () => {
+		init({ user: 'test', password: 'new-track' }, { user: 'test', password: 'new-image' });
+		const track = await getMediaHeaders('https://private.l42.eu/music/track.mp3');
+		const image = await getImageHeaders('https://images.l42.eu/images/abc');
+		assert.strictEqual(track.get('Authorization'), `Basic ${btoa('test:new-track')}`);
+		assert.strictEqual(image.get('Authorization'), `Basic ${btoa('test:new-image')}`);
+	});
 });

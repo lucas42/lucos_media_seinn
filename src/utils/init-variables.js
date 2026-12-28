@@ -1,7 +1,7 @@
 import { init as initManager } from '../utils/manager.js';
 import { init as initHeaders } from '../utils/media-headers.js';
 
-(async function _init() {
+export async function loadVariables() {
 	const request = new Request("/client-variables.json");
 	let response = await caches.match(request);
 	if (!response) {
@@ -11,4 +11,5 @@ import { init as initHeaders } from '../utils/media-headers.js';
 	const { mediaManager, apiKey, mediaCreds, imageCreds } = await response.json();
 	initManager(mediaManager, apiKey);
 	initHeaders(mediaCreds, imageCreds);
-})();
+}
+loadVariables();

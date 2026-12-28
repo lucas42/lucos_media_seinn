@@ -137,3 +137,29 @@ describe('service-worker handleRequest — cross-origin /auth/* bypass', functio
 		assert.strictEqual(fetchCalls.length, 0, 'fetch() should NOT be called directly for a same-origin POST');
 	});
 });
+
+describe('service-worker handleRequest — saved responses', function () {
+	const url = 'https://images.l42.eu/images/a';
+	let handleRequest, saved, network, originals;
+
+	beforeEach(function () {
+		originals = { fetch: globalThis.fetch, caches: globalThis.caches };
+		globalThis.caches = { match: async () => saved };
+		globalThis.fetch = async () => network();
+		handleRequest = createHandleRequest({ recordCacheHit: async () => {} });
+	});
+	afterEach(() => Object.assign(globalThis, originals));
+
+	it("doesn't answer with a saved 401", async function () {
+		saved = { ok: false, status: 401 };
+		const response = { ok: true, status: 200 };
+		network = () => response;
+		assert.strictEqual(await handleRequest({ url, method: 'GET' }), response);
+	});
+
+	it('answers with a properly saved response, without needing the network', async function () {
+		saved = { ok: true, status: 200 };
+		network = () => { throw new TypeError('offline'); };
+		assert.strictEqual(await handleRequest({ url, method: 'GET' }), saved);
+	});
+});

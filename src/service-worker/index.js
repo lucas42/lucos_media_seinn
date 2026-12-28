@@ -1,4 +1,4 @@
-import '../utils/init-variables.js';
+import { loadVariables } from '../utils/init-variables.js';
 import {refresh} from './static-resources.js';
 import { queueAndAttemptRequest } from 'restful-queue';
 import { getPoll, modifyPollData } from './polling.js';
@@ -8,7 +8,8 @@ import { recordCacheHit } from './cache-eviction.js';
 import { createHandleRequest } from './handle-request.js';
 
 self.addEventListener('install', event => {
-	event.waitUntil(refresh());
+	// The variables read on startup may be an old version's cached copy, so read them again
+	event.waitUntil(refresh().then(loadVariables));
 });
 
 const handleRequest = createHandleRequest({ queueAndAttemptRequest, getPoll, modifyPollData, recordCacheHit });

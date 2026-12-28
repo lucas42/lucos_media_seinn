@@ -483,23 +483,36 @@ describe('cache-eviction: tracks with no last-used time', function () {
 		assert.deepStrictEqual(await cachedUrls('images-v1'), ['https://media.example.com/shared.jpg']);
 	});
 
-	it('handles track URLs with spaces, which the cache stores encoded', async function () {
-		const raw = name => `https://media.example.com/ceol srl/${name}.mp3`;
-		const encoded = name => new Request(raw(name)).url;
-		const download = async name => {
-			const cache = await caches.open('tracks-v1');
-			await cache.put(new Request(raw(name)), new Response('{}', { size: 300 * MB }));
-			const details = await caches.open('track-metadata-v1');
-			await details.put(new Request(`/offline/track-data/${name}`), new Response(JSON.stringify({ url: raw(name), metadata: {} })));
-			await recordCacheWrite(raw(name));
-		};
-		await download('first');
-		await download('second');
-		await new Promise(resolve => setTimeout(resolve, 5));
-		await download('third');
+	const spacedUrl = name => `https://media.example.com/ceol srl/${name}.mp3`;
+	const encodedUrl = name => new Request(spacedUrl(name)).url;
+	const imageUrl = name => `https://media.example.com/ceol srl/${name}.jpg`;
 
-		assert.deepStrictEqual(await cachedUrls('tracks-v1'), [encoded('second'), encoded('third')]);
+	async function download(name, size) {
+		const cache = await caches.open('tracks-v1');
+		await cache.put(new Request(spacedUrl(name)), new Response('{}', { size }));
+		const details = await caches.open('track-metadata-v1');
+		await details.put(new Request(`/offline/track-data/${name}`), new Response(JSON.stringify({ url: spacedUrl(name), metadata: { img: imageUrl(name) } })));
+		const images = await caches.open('images-v1');
+		await images.put(new Request(imageUrl(name)), new Response('image'));
+		await recordCacheWrite(spacedUrl(name));
+	}
+
+	it("keeps a spaced URL's last-used time, and removes its details and image when deleting it", async function () {
+		await download('first', 300 * MB);
+		await download('second', 300 * MB);
+		await new Promise(resolve => setTimeout(resolve, 5));
+		await download('third', 300 * MB);
+
+		assert.deepStrictEqual(await cachedUrls('tracks-v1'), [encodedUrl('second'), encodedUrl('third')]);
+		assert.deepStrictEqual(Object.keys(await readStoredTimestamps()), [encodedUrl('second'), encodedUrl('third')]);
 		assert.strictEqual((await cachedUrls('track-metadata-v1')).length, 2);
-		assert.deepStrictEqual(Object.keys(await readStoredTimestamps()), [encoded('second'), encoded('third')]);
+		assert.deepStrictEqual(await cachedUrls('images-v1'), ['second', 'third'].map(name => new Request(imageUrl(name)).url));
+	});
+
+	it('stays under the limit as many tracks with spaced URLs are added', async function () {
+		for (let i = 0; i < 200; i++) await download(`track-${i}`, 8 * MB);
+		assert.strictEqual((await cachedUrls('tracks-v1')).length, Math.floor(BUDGET / (8 * MB)));
+		assert.strictEqual((await cachedUrls('track-metadata-v1')).length, 93);
+		assert.strictEqual((await cachedUrls('images-v1')).length, 93);
 	});
 });

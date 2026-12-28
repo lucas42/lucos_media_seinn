@@ -62,6 +62,18 @@ describe('images', function () {
 		assert.strictEqual(applied.at(-1), 'https://example.com/next.png');
 	});
 
+	it('tries a failed image again when it is next given', async () => {
+		statuses[image('flaky')] = 500;
+		const applied = [];
+		const follow = followImage(url => applied.push(url), 'https://example.com/error.png');
+		await follow(image('flaky'));
+		delete statuses[image('flaky')];
+		await follow(image('flaky'));
+		await follow(image('flaky'));
+		assert.deepStrictEqual(applied, [undefined, 'https://example.com/error.png', dataUrl]);
+		assert.strictEqual(requests.length, 2);
+	});
+
 	it('saves a successful image', async () => {
 		await saveImage(image('good'));
 		assert.deepStrictEqual(saved, [image('good')]);

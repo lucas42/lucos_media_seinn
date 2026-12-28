@@ -29,20 +29,22 @@ export async function getDisplayUrl(url) {
 
 /**
  * Returns a function which calls apply() with a displayable version of the latest URL it was given,
- * or with undefined while there isn't one.
+ * or with undefined while there isn't one. A failed URL is tried again if it's given again.
  */
 export function followImage(apply, fallbackUrl) {
-	let wanted;
+	let wanted, failed;
 	return async function(url) {
-		if (url === wanted) return;
+		if (url === wanted && !failed) return;
+		if (url !== wanted) apply(undefined); // Not on a retry, to avoid flicker
 		wanted = url;
-		apply(undefined);
+		failed = false;
 		if (!url) return;
 		let displayUrl;
 		try {
 			displayUrl = await getDisplayUrl(url);
 		} catch (error) {
 			console.warn("Failed to load image:", error.message, url);
+			if (url === wanted) failed = true;
 			if (fallbackUrl) displayUrl = await getDisplayUrl(fallbackUrl).catch(() => undefined);
 		}
 		if (url === wanted) apply(displayUrl);

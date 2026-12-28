@@ -66,6 +66,9 @@ let timestampLock = Promise.resolve();
 // URLs whose timestamp is still queued, so they mustn't be mistaken for old ones.
 const pendingUrls = new Set();
 
+// cache.keys() gives percent-encoded URLs, so track URLs from elsewhere must match that form.
+const normaliseUrl = url => new Request(url).url;
+
 /**
  * Records (or updates) the access timestamp for a given track URL.
  * Call this on every cache hit.
@@ -73,7 +76,8 @@ const pendingUrls = new Set();
  * Returns a promise that resolves once the update has been written.
  * Concurrent calls are serialised — no lost updates.
  */
-export function recordCacheHit(trackUrl) {
+export function recordCacheHit(url) {
+	const trackUrl = normaliseUrl(url);
 	pendingUrls.add(trackUrl);
 	timestampLock = timestampLock
 		.then(async () => {
@@ -183,8 +187,9 @@ async function readTrackDetails() {
 		try {
 			const data = await response.json();
 			const img = data.metadata?.img;
-			if (!byUrl.has(data.url)) byUrl.set(data.url, []);
-			byUrl.get(data.url).push({ key, img });
+			const url = normaliseUrl(data.url);
+			if (!byUrl.has(url)) byUrl.set(url, []);
+			byUrl.get(url).push({ key, img });
 			if (img) imageUses.set(img, (imageUses.get(img) ?? 0) + 1);
 		} catch {
 			// ignore malformed entries

@@ -12,8 +12,9 @@ import { describe, it, beforeEach } from 'mocha';
 // non-URL strings ('LRU_TIMESTAMPS'), so we unconditionally replace it with
 // a lightweight stub.
 
+// Encodes URLs as the real one does, which is what cache.keys() returns
 globalThis.Request = class Request {
-	constructor(url) { this.url = String(url); }
+	constructor(url) { this.url = new URL(url, 'https://sw.example.com/').href; }
 };
 
 globalThis.Response = class Response {
@@ -478,7 +479,27 @@ describe('cache-eviction: tracks with no last-used time', function () {
 		await recordCacheWrite(trackUrl('new'));
 
 		assert.deepStrictEqual(await cachedUrls('tracks-v1'), [trackUrl('new')]);
-		assert.deepStrictEqual(await cachedUrls('track-metadata-v1'), ['/offline/track-data/new']);
+		assert.deepStrictEqual(await cachedUrls('track-metadata-v1'), ['https://sw.example.com/offline/track-data/new']);
 		assert.deepStrictEqual(await cachedUrls('images-v1'), ['https://media.example.com/shared.jpg']);
+	});
+
+	it('handles track URLs with spaces, which the cache stores encoded', async function () {
+		const raw = name => `https://media.example.com/ceol srl/${name}.mp3`;
+		const encoded = name => new Request(raw(name)).url;
+		const download = async name => {
+			const cache = await caches.open('tracks-v1');
+			await cache.put(new Request(raw(name)), new Response('{}', { size: 300 * MB }));
+			const details = await caches.open('track-metadata-v1');
+			await details.put(new Request(`/offline/track-data/${name}`), new Response(JSON.stringify({ url: raw(name), metadata: {} })));
+			await recordCacheWrite(raw(name));
+		};
+		await download('first');
+		await download('second');
+		await new Promise(resolve => setTimeout(resolve, 5));
+		await download('third');
+
+		assert.deepStrictEqual(await cachedUrls('tracks-v1'), [encoded('second'), encoded('third')]);
+		assert.strictEqual((await cachedUrls('track-metadata-v1')).length, 2);
+		assert.deepStrictEqual(Object.keys(await readStoredTimestamps()), [encoded('second'), encoded('third')]);
 	});
 });

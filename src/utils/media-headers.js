@@ -1,3 +1,5 @@
+// The only origin the credential may be sent to
+const PRIVATE_MEDIA_ORIGIN = 'https://private.l42.eu';
 const { promise, resolve } = Promise.withResolvers();
 export function init(mediaCreds) {
 	const mediaHeaders = new Headers();
@@ -5,6 +7,7 @@ export function init(mediaCreds) {
 	resolve(mediaHeaders);
 }
 
-export function getMediaHeaders() {
+export async function getMediaHeaders(url) {
+	if (!URL.canParse(url) || new URL(url).origin !== PRIVATE_MEDIA_ORIGIN) return new Headers();
 	return promise;
 }

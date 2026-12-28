@@ -12,8 +12,9 @@ import { describe, it, beforeEach } from 'mocha';
 // non-URL strings ('LRU_TIMESTAMPS'), so we unconditionally replace it with
 // a lightweight stub.
 
+// Encodes URLs as the real one does, which is what cache.keys() returns
 globalThis.Request = class Request {
-	constructor(url) { this.url = String(url); }
+	constructor(url) { this.url = new URL(url, 'https://sw.example.com/').href; }
 };
 
 globalThis.Response = class Response {
@@ -381,4 +382,137 @@ describe('cache-eviction: getCacheSizeWithMap tolerates unreadable entries', fun
 		);
 	});
 
+});
+
+// ── Tracks with no timestamp (issue #731) ────────────────────────────────────
+
+describe('cache-eviction: tracks with no last-used time', function () {
+	const MB = 1024 * 1024;
+	const BUDGET = 750 * MB;
+	const trackUrl = name => `https://media.example.com/${name}.mp3`;
+
+	beforeEach(() => {
+		resetCaches();
+		lastBroadcastMessage = null;
+		_resetDetectionStateForTest();
+	});
+
+	async function addTrack(name, size) {
+		const cache = await caches.open('tracks-v1');
+		await cache.put(new Request(trackUrl(name)), new Response('{}', { size }));
+	}
+
+	async function addDetails(name, img) {
+		const cache = await caches.open('track-metadata-v1');
+		await cache.put(new Request(`/offline/track-data/${name}`), new Response(JSON.stringify({ url: trackUrl(name), metadata: { img } })));
+		const images = await caches.open('images-v1');
+		await images.put(new Request(img), new Response('image'));
+	}
+
+	async function cachedUrls(cacheName) {
+		return (await (await caches.open(cacheName)).keys()).map(request => request.url);
+	}
+
+	it('deletes them first, keeping newly cached tracks, and gets under budget in one pass', async function () {
+		await addTrack('dated', 100 * MB);
+		await recordCacheHit(trackUrl('dated'));
+		for (let i = 0; i < 120; i++) await addTrack(`undated-${i}`, 8 * MB);
+		await addTrack('new', 8 * MB);
+
+		await recordCacheWrite(trackUrl('new'));
+
+		const urls = await cachedUrls('tracks-v1');
+		assert.ok(urls.includes(trackUrl('new')), 'new track should be kept');
+		assert.ok(urls.includes(trackUrl('dated')), 'dated track should outlive undated ones');
+		const total = 108 * MB + (urls.length - 2) * 8 * MB;
+		assert.ok(total <= BUDGET && total > BUDGET - 8 * MB, `expected to be just under budget, got ${total / MB}MB`);
+	});
+
+	it("doesn't delete a track whose timestamp is still waiting to be written", async function () {
+		// Added first, so it would be first in line for deletion if treated as undated
+		await addTrack('second', 8 * MB);
+		for (let i = 0; i < 100; i++) await addTrack(`undated-${i}`, 8 * MB);
+		await addTrack('first', 8 * MB);
+
+		// Another download finishes while the eviction pass is running
+		const cache = await caches.open('tracks-v1');
+		const keys = cache.keys;
+		let second;
+		cache.keys = async () => {
+			second ??= recordCacheHit(trackUrl('second'));
+			return keys();
+		};
+		await recordCacheWrite(trackUrl('first'));
+		await second;
+
+		assert.ok((await cachedUrls('tracks-v1')).includes(trackUrl('second')));
+	});
+
+	it("doesn't count them towards the thrash warning", async function () {
+		for (let i = 0; i < 60; i++) await addTrack(`undated-${i}`, 30 * MB);
+		await addTrack('new', MB);
+		await recordCacheWrite(trackUrl('new'));
+		await new Promise(resolve => setTimeout(resolve, 10));
+		assert.strictEqual((await cachedUrls('tracks-v1')).length, 25);
+		assert.strictEqual(lastBroadcastMessage, null);
+	});
+
+	it('still warns after 20 ordinary deletions in a minute', async function () {
+		for (let i = 0; i < 20; i++) {
+			await addTrack(`dated-${i}`, 40 * MB);
+			await recordCacheHit(trackUrl(`dated-${i}`));
+		}
+		await addTrack('new', BUDGET);
+		await recordCacheWrite(trackUrl('new'));
+		await new Promise(resolve => setTimeout(resolve, 10));
+		assert.strictEqual(lastBroadcastMessage, 'cache-thrash');
+	});
+
+	it("removes a deleted track's details and image, unless another track uses the image", async function () {
+		await addTrack('old', 400 * MB);
+		await addDetails('old', 'https://media.example.com/own.jpg');
+		await addTrack('old-shared', 400 * MB);
+		await addDetails('old-shared', 'https://media.example.com/shared.jpg');
+		await addTrack('new', 400 * MB);
+		await addDetails('new', 'https://media.example.com/shared.jpg');
+
+		await recordCacheWrite(trackUrl('new'));
+
+		assert.deepStrictEqual(await cachedUrls('tracks-v1'), [trackUrl('new')]);
+		assert.deepStrictEqual(await cachedUrls('track-metadata-v1'), ['https://sw.example.com/offline/track-data/new']);
+		assert.deepStrictEqual(await cachedUrls('images-v1'), ['https://media.example.com/shared.jpg']);
+	});
+
+	const spacedUrl = name => `https://media.example.com/ceol srl/${name}.mp3`;
+	const encodedUrl = name => new Request(spacedUrl(name)).url;
+	const imageUrl = name => `https://media.example.com/ceol srl/${name}.jpg`;
+
+	async function download(name, size) {
+		const cache = await caches.open('tracks-v1');
+		await cache.put(new Request(spacedUrl(name)), new Response('{}', { size }));
+		const details = await caches.open('track-metadata-v1');
+		await details.put(new Request(`/offline/track-data/${name}`), new Response(JSON.stringify({ url: spacedUrl(name), metadata: { img: imageUrl(name) } })));
+		const images = await caches.open('images-v1');
+		await images.put(new Request(imageUrl(name)), new Response('image'));
+		await recordCacheWrite(spacedUrl(name));
+	}
+
+	it("keeps a spaced URL's last-used time, and removes its details and image when deleting it", async function () {
+		await download('first', 300 * MB);
+		await download('second', 300 * MB);
+		await new Promise(resolve => setTimeout(resolve, 5));
+		await download('third', 300 * MB);
+
+		assert.deepStrictEqual(await cachedUrls('tracks-v1'), [encodedUrl('second'), encodedUrl('third')]);
+		assert.deepStrictEqual(Object.keys(await readStoredTimestamps()), [encodedUrl('second'), encodedUrl('third')]);
+		assert.strictEqual((await cachedUrls('track-metadata-v1')).length, 2);
+		assert.deepStrictEqual(await cachedUrls('images-v1'), ['second', 'third'].map(name => new Request(imageUrl(name)).url));
+	});
+
+	it('stays under the limit as many tracks with spaced URLs are added', async function () {
+		for (let i = 0; i < 200; i++) await download(`track-${i}`, 8 * MB);
+		assert.strictEqual((await cachedUrls('tracks-v1')).length, Math.floor(BUDGET / (8 * MB)));
+		assert.strictEqual((await cachedUrls('track-metadata-v1')).length, 93);
+		assert.strictEqual((await cachedUrls('images-v1')).length, 93);
+	});
 });

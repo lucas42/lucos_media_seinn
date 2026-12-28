@@ -1,5 +1,6 @@
 import { listenExisting, send } from 'lucos_pubsub';
 import { put } from '../utils/manager.js';
+import { getDisplayUrl } from '../utils/images.js';
 
 /**
  * Handles actions triggered outside the browser, for example buttons on a bluetooth headset
@@ -28,13 +29,14 @@ try {
 	listenExisting("managerData", data => {
 		const metadata = data.tracks[0]?.metadata || {};
 		navigator.mediaSession.playbackState = data.isPlaying ? "playing" : "paused";
-		const artwork = metadata.img ? [{ src: metadata.img }] : [];
-		navigator.mediaSession.metadata = new MediaMetadata({
+		const mediaMetadata = new MediaMetadata({
 			title: metadata.title,
 			artist: metadata.artist,
 			album: metadata.album,
-			artwork,
 		});
+		navigator.mediaSession.metadata = mediaMetadata;
+		// Added to this track's own metadata, so a slow image can't end up on a later track
+		if (metadata.img) getDisplayUrl(metadata.img).then(src => mediaMetadata.artwork = [{ src }]);
 	});
 	listenExisting("playbackInit", data => {
 		const { duration, position } = data;

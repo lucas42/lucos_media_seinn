@@ -8,7 +8,7 @@ import { init as initHeaders } from '../utils/media-headers.js';
 		console.warn("client-variables.json not found in cache; falling back to network");
 		response = await fetch(request);
 	}
-	const { mediaManager, apiKey, mediaCreds } = await response.json();
+	const { mediaManager, apiKey, mediaCreds, imageCreds } = await response.json();
 	initManager(mediaManager, apiKey);
-	initHeaders(mediaCreds);
+	initHeaders(mediaCreds, imageCreds);
 })();

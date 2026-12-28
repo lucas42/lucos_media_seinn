@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 const mediaManager = process.env.MEDIA_MANAGER_URL || (() => { throw "MEDIA_MANAGER_URL Environment Variable not set" })();
 const apiKey = process.env.KEY_LUCOS_MEDIA_MANAGER || (() => { throw "KEY_LUCOS_MEDIA_MANAGER Environment Variable not set" })();
 const mediaPassword = process.env.KEY_LUCOS_PRIVATE || (() => { throw "KEY_LUCOS_PRIVATE Environment Variable not set" })();
+const imagesPassword = process.env.KEY_LUCOS_IMAGES || (() => { throw "KEY_LUCOS_IMAGES Environment Variable not set" })();
 const environment = process.env.ENVIRONMENT || (() => { throw "ENVIRONMENT Environment Variable not set" })();
 manager.init(mediaManager, apiKey, 'lucos_media_seinn');
 
@@ -115,6 +116,10 @@ export default function createV3Router(authMiddleware) {
 			mediaCreds: {
 				user: `lucos_media_seinn-${environment}`,
 				password: mediaPassword,
+			},
+			imageCreds: {
+				user: `lucos_media_seinn-${environment}`,
+				password: imagesPassword,
 			},
 		});
 	});

@@ -22,7 +22,7 @@ before(async () => {
 	// Init media-headers so buffers.js's getMediaHeaders() call resolves.
 	// web-player.js's before() also calls this; calling it twice is idempotent.
 	const { init: initMediaHeaders } = await import('../src/utils/media-headers.js');
-	initMediaHeaders({ user: 'test', password: 'test' });
+	initMediaHeaders({ user: 'test', password: 'test' }, { user: 'test', password: 'images' });
 
 	const mod = await import('../src/client/buffers.js');
 	getBuffer = mod.getBuffer;

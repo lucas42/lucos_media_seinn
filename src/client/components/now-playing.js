@@ -1,6 +1,7 @@
 import './track-state.js';
 import './lyric-viewer.js';
 import { listenExisting, send, unlisten } from 'lucos_pubsub';
+import { ERROR_IMAGE, getDisplayUrl } from '../../utils/images.js';
 
 class NowPlaying extends HTMLElement {
 	constructor() {
@@ -98,7 +99,11 @@ class NowPlaying extends HTMLElement {
 			const metadata = now.metadata || {};
 			title.nodeValue = metadata.title;
 			artist.nodeValue = metadata.artist;
-			thumbnail.src = metadata.img || "https://staticmedia.l42.eu/music-error.png";
+			const img = metadata.img || ERROR_IMAGE;
+			thumbnail.dataset.img = img;
+			getDisplayUrl(img).then(src => {
+				if (thumbnail.dataset.img === img) thumbnail.src = src; // The track may have changed while loading
+			});
 			if (metadata.lyrics) {
 				lyricButton.dataset.hasLyrics = true
 			} else {
